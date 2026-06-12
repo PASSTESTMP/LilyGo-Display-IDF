@@ -180,6 +180,7 @@ def perform_action(choice):
         os.system("idf.py set-target esp32")
 
     os.system('idf.py add-dependency "lvgl/lvgl^8.3.11"')
+    os.system('idf.py add-dependency "espressif/esp_hid: "^1.0.0"')
 
     os.system("idf.py reconfigure")
 

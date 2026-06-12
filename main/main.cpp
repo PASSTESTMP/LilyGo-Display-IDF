@@ -1,12 +1,3 @@
-/**
- * @file      main.cpp
- * @author    Lewis He (lewishe@outlook.com)
- * @license   MIT
- * @copyright Copyright (c) 2024  Shenzhen Xinyuan Electronic Technology Co., Ltd
- * @date      2024-01-07
- *
- */
-
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -28,6 +19,154 @@
 #include "tft_driver.h"
 #include "product_pins.h"
 
+#include "nvs_flash.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "host/ble_hs.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
+
+static void ble_host_task(void *param)
+{
+    nimble_port_run();
+}
+
+extern "C" const lv_img_dsc_t Astro1;
+extern "C" const lv_img_dsc_t Astro2;
+extern "C" const lv_img_dsc_t Astro3;
+extern "C" const lv_img_dsc_t Astro4;
+extern "C" const lv_img_dsc_t Astro5;
+extern "C" const lv_img_dsc_t Astro6;
+extern "C" const lv_img_dsc_t Astro7;
+extern "C" const lv_img_dsc_t Astro8;
+extern "C" const lv_img_dsc_t Astro9;
+extern "C" const lv_img_dsc_t Astro10;
+extern "C" const lv_img_dsc_t Astro11;
+
+typedef enum {
+    ASTRO_STAY,
+    ASTRO_START,
+    ASTRO_GO,
+    ASTRO_STOP
+} astro_state_t;
+
+
+static int target_y = 50;
+static int target_x = 120;
+static int cur_y = 50;
+static int timer_time = 500;
+static uint8_t frame = 0;
+static lv_obj_t *astro_img = NULL;
+static lv_obj_t *label = NULL;
+static lv_anim_t y;
+static lv_anim_t x;
+static lv_timer_t *astro_cycle = NULL;
+static astro_state_t astro_state = ASTRO_STAY;
+
+static void anim_move_y(void *obj, int32_t v)
+{
+    lv_obj_set_y((lv_obj_t *)obj, v);
+}
+
+static void anim_move_x(void *obj, int32_t v)
+{
+    lv_obj_set_x((lv_obj_t *)obj, v);
+}
+
+static void astro_set_state(astro_state_t new_state)
+{
+    astro_state = new_state;
+
+    frame = 0;
+
+    switch(new_state)
+    {
+        case ASTRO_START:
+            lv_timer_set_period(astro_cycle, 100);
+            target_y = 50;
+            target_x = 120;
+            lv_label_set_text(label, "Start!");
+            break;
+
+        case ASTRO_GO:
+            lv_timer_set_period(astro_cycle, 200);
+            target_y = 55;
+            target_x = 125;
+            lv_label_set_text(label, "Go!");
+            break;
+
+        case ASTRO_STOP:
+            lv_timer_set_period(astro_cycle, 100);
+            target_y = 50;
+            target_x = 120;
+            lv_label_set_text(label, "Stop!");
+            break;
+
+        case ASTRO_STAY:
+            lv_timer_set_period(astro_cycle, 500);
+            target_y = 50;
+            target_x = 120;
+            lv_label_set_text(label, "Czesc!");
+            break;
+    }
+
+    // animacja ruchu w górę i w dół
+    lv_anim_del(astro_img, anim_move_y);
+    lv_anim_set_values(&y, cur_y, target_y);
+    lv_anim_start(&y);
+
+    lv_anim_del(astro_img, anim_move_x);
+    lv_anim_set_values(&x, 120, target_x);
+    lv_anim_start(&x);
+}
+
+static void astro_timer_cb(lv_timer_t * t)
+{
+    lv_obj_t *img = (lv_obj_t *)t->user_data;
+
+    switch(astro_state)
+    {
+        case ASTRO_START:
+        {
+            static const lv_img_dsc_t *imgs[] = {&Astro2, &Astro3, &Astro4};
+            lv_img_set_src(img, imgs[frame]);
+            frame++;
+            if(frame >= 3)
+            {
+                frame = 0;
+                astro_set_state(ASTRO_GO);   // przejście do pętli
+            }
+            break;
+        }
+        case ASTRO_GO:
+        {
+            static const lv_img_dsc_t *imgs[] = {&Astro5, &Astro6, &Astro7, &Astro8};
+            lv_img_set_src(img, imgs[frame]);
+            frame = (frame + 1) % 4;
+            hid_send_mouse(10*(-1+1*frame%2), 0, 0);
+            break;
+        }
+        case ASTRO_STOP:
+        {
+            static const lv_img_dsc_t *imgs[] = {&Astro9, &Astro10, &Astro11};
+            lv_img_set_src(img, imgs[frame]);
+            frame++;
+            if(frame >= 3)
+            {
+                frame = 0;
+                astro_set_state(ASTRO_STAY); // przejście do pętli
+            }
+            break;
+        }
+        case ASTRO_STAY:
+        {
+            static const lv_img_dsc_t *imgs[] = {&Astro1, &Astro1, &Astro1, &Astro1, &Astro2};
+            lv_img_set_src(img, imgs[frame]);
+            frame = (frame + 1) % 5;
+            break;
+        }
+    }
+}
 
 static const char *TAG = "main";
 
@@ -62,8 +201,9 @@ static void example_lvgl_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_
 #endif
 }
 
-
 #if BOARD_HAS_TOUCH
+
+// Przerwanie od dotyku
 static void example_lvgl_touch_cb(lv_indev_drv_t *drv, lv_indev_data_t *data)
 {
     int16_t touchpad_x[1] = {0};
@@ -77,9 +217,28 @@ static void example_lvgl_touch_cb(lv_indev_drv_t *drv, lv_indev_data_t *data)
         data->point.x = touchpad_x[0];
         data->point.y = touchpad_y[0];
         data->state = LV_INDEV_STATE_PRESSED;
+        /* Update target_y on touch and animate astro_img to new Y */
+
+
+
+        switch(astro_state)
+        {
+            case ASTRO_STAY:
+                astro_set_state(ASTRO_START);
+                break;
+
+            case ASTRO_GO:
+                astro_set_state(ASTRO_STOP);
+                break;
+
+            default:
+                break;
+        }
+
+
     } else {
         data->state = LV_INDEV_STATE_RELEASED;
-    }
+    }    
 }
 #endif
 
@@ -125,8 +284,23 @@ extern "C" {
     void example_lvgl_demo_ui(lv_disp_t *disp);
 }
 
+
+
 extern "C" void app_main(void)
 {
+
+    nvs_flash_init();
+
+    nimble_port_init();
+
+    ble_svc_gap_init();
+    ble_svc_gatt_init();
+
+    hid_init();
+
+    nimble_port_freertos_init(ble_host_task);
+
+
 
     ESP_LOGI(TAG, "------ Initialize I2C.");
     i2c_driver_init();
@@ -215,16 +389,48 @@ extern "C" void app_main(void)
     // Lock the mutex due to the LVGL APIs are not thread-safe
     if (example_lvgl_lock(-1)) {
 
-// #if   CONFIG_USE_DEMO_WIDGETS
-        // lv_demo_widgets();
-// #elif CONFIG_USE_DEMO_BENCHMARK
-        // lv_demo_benchmark();
-// #elif CONFIG_USE_DEMO_STRESS
-//         lv_demo_stress();
-// #elif CONFIG_USE_DEMO_MUSIC
-        lv_demo_music();
-// #endif
-        // Release the mutex
+/*-------------------moj kod---------------------------*/
+        // czarne tło
+        lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(lv_scr_act(), LV_OPA_COVER, 0);
+
+        // biały napis
+        label = lv_label_create(lv_scr_act());
+        lv_label_set_text(label, "Czesc Michal!");
+        lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 0);   // wyśrodkuj napis na ekranie
+
+        // Astro
+        astro_img = lv_img_create(lv_scr_act());
+        lv_img_set_src(astro_img, &Astro1);
+
+        // ustawienie rozmiaru
+        lv_img_set_zoom(astro_img, 512);
+
+        // Animacja Astro - idle
+        astro_cycle = lv_timer_create(astro_timer_cb, timer_time, astro_img);
+
+        // animacja (move up/down)
+        lv_anim_init(&y);
+        lv_anim_set_var(&y, astro_img);
+        lv_anim_set_exec_cb(&y, anim_move_y);
+        lv_anim_set_values(&y, cur_y, target_y);
+        lv_anim_set_time(&y, 800);          // czas ruchu (ms)
+        lv_anim_set_playback_time(&y, 800); // powrót
+        lv_anim_set_repeat_count(&y, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_start(&y);
+
+        lv_anim_init(&x);
+        lv_anim_set_var(&x, astro_img);
+        lv_anim_set_exec_cb(&x, anim_move_x);
+        lv_anim_set_values(&x, 120, 120);
+        lv_anim_set_time(&x, 2400);          // czas ruchu (ms)
+        lv_anim_set_playback_time(&x, 2400); // powrót
+        lv_anim_set_repeat_count(&x, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_start(&x);
+
+        
+
         example_lvgl_unlock();
     }
     // tskIDLE_PRIORITY,

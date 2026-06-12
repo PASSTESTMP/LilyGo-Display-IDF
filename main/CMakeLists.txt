@@ -13,4 +13,16 @@ idf_component_register(SRCS
     "display_hmi.c"
     "display_rgb.cpp"
     "display_watch_s3.c"
+    "assets/Astro1.c"
+    "assets/Astro2.c"
+    "assets/Astro3.c"
+    "assets/Astro4.c"
+    "assets/Astro5.c"
+    "assets/Astro6.c"
+    "assets/Astro7.c"
+    "assets/Astro8.c"
+    "assets/Astro9.c"
+    "assets/Astro10.c"
+    "assets/Astro11.c"
+   
     INCLUDE_DIRS ".")
